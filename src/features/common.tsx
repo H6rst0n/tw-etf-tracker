@@ -36,6 +36,7 @@ export type Dialog =
   | { type: 'backup' }
   | { type: 'fees' }
   | { type: 'issues'; report?: Report }
+  | { type: 'gains' }
 export type UI = {
   desk: Desk
   page: Page

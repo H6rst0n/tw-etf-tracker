@@ -24,6 +24,11 @@ for (const width of [320, 390, 768, 1280]) {
     await expect(page.getByText('持股總市值', { exact: false })).toBeVisible()
     if (process.env.SHOTS) await page.screenshot({ path: info.outputPath('home.png'), fullPage: true })
     await fits(page)
+    await page.getByRole('button', { name: '查看價差損益明細' }).click()
+    await expect(page.getByRole('dialog')).toContainText('含息總損益走勢')
+    if (process.env.SHOTS) await page.screenshot({ path: info.outputPath('gains.png') })
+    await fits(page)
+    await page.keyboard.press('Escape')
     if (width < 915) {
       for (const key of ['持股市值', '累積股息', '總損益']) {
         const b = page.locator('.metricTabs').getByRole('button', { name: key })

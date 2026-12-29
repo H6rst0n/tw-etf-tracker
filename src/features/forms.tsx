@@ -20,6 +20,12 @@ import { parseTable, convert, template, readSheet, type Incoming } from '../stor
 import { Actions, Modal, SymbolInput, useApp, useJob, ErrorText } from './common'
 
 const maybe = (v: string) => (v.trim() === '' ? undefined : Number(v))
+function LocalReminder() {
+  const { desk: d } = useApp()
+  return !d.trades.length && d.scope === 'local' ? (
+    <small>僅儲存在這個瀏覽器。換裝置或清除網站資料前，請到「設定與資料」下載備份。</small>
+  ) : null
+}
 function Impact({
   entry,
   previous,
@@ -258,6 +264,7 @@ export function TransactionForm({ initial, code: seed }: { initial?: Trade; code
         </div>
         <ErrorText text={error} />
         <Impact entry={entry} previous={initial} />
+        <LocalReminder />
         {duplicate && (
           <div className="notice warn">
             已有相同日期、股數與單價的同向交易。若為另一筆成交，請再確認一次。
@@ -656,6 +663,7 @@ export function ImportForm() {
   return (
     <Modal title="批次匯入" sub="交易紀錄" wide close={close}>
       <div className="stack">
+        <LocalReminder />
         {!rows.length ? (
           <>
             <div className="between">

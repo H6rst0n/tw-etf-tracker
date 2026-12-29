@@ -263,7 +263,7 @@ textarea {
   gap: 9px;
   overflow-wrap: anywhere;
 }
-.receipt > div span {
+.receipt > div > span {
   color: var(--muted);
 }
 .receipt .total {

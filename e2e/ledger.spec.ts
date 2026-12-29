@@ -177,6 +177,11 @@ test('修改實收、還原來源、手機切換、績效和匯出', async ({ pa
   await page.locator('nav button').nth(0).click()
   await checkResult(page, '2,340')
   await page.setViewportSize({ width: 320, height: 730 })
+  await button(page, '查看價差損益明細').click()
+  for (const amount of ['+$768', '+$582', '$18,018', '+$1,350', '$990', '+$2,340']) {
+    await expect(dialog(page)).toContainText(amount)
+  }
+  await page.keyboard.press('Escape')
   const row = page.locator('.stockLine')
   for (const [k, v] of [
     ['總損益', '+$2,340'],
@@ -205,6 +210,25 @@ test('修改實收、還原來源、手機切換、績效和匯出', async ({ pa
   const raw = readFileSync(await result.path(), 'utf8')
   expect(raw).not.toMatch(/token|FinMind|google-|prices|history/i)
   expect(JSON.parse(raw).records).toHaveLength(3)
+  const device = await page
+    .context()
+    .browser()!
+    .newPage({ baseURL: new URL(page.url()).origin, viewport: { width: 390, height: 780 } })
+  try {
+    await prepare(device)
+    await device.locator('nav button').nth(4).click()
+    await button(device, '還原自己的帳本').click()
+    await dialog(device)
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(raw) })
+    await expect(device.getByRole('dialog', { name: '還原預覽' })).toContainText('原有 0 筆，新增 3 筆')
+    await button(device, '確認合併').click()
+    await button(device, '同意並自動查詢').click()
+    await expect(device.locator('.heroStats')).toContainText('+$2,340')
+    await expect(device.locator('.stockLine')).toHaveCount(1)
+  } finally {
+    await device.close()
+  }
   await page.keyboard.press('Escape')
   await page.locator('nav button').nth(2).click()
   await page.locator('.income').first().click()

@@ -239,8 +239,16 @@ export function Overview() {
     )
   const annual = yearAfter(r.first) <= r.last
   const start = history ? shift(today, -history) : first
-  const byYear = yearly(d.items, today)
-  const received = byYear[0]?.report.cash ?? 0
+  const received = r.rows.reduce(
+    (sum, row) =>
+      sum +
+      row.ledger.moves.reduce(
+        (s, m) =>
+          m.income?.action.kind === 'cash' && m.date.startsWith(today.slice(0, 4)) ? s + m.money : s,
+        0,
+      ),
+    0,
+  )
   const pending = d.items
     .flatMap((l) => l.events)
     .filter((e) => e.pending && e.action.kind === 'cash' && !e.action.ignore)
@@ -318,42 +326,52 @@ export function Overview() {
             <h2>收益明細</h2>
             <Help />
           </div>
-          <div className="yieldRow">
+          <button
+            className="yieldRow"
+            aria-label="查看價差損益明細"
+            onClick={() => open({ type: 'gains' })}
+          >
             <span className="iconTile">
               <TrendingUp size={19} />
             </span>
             <div>
-              <h3>價差損益</h3>
+              <h3>
+                價差損益 <ChevronRight size={13} />
+              </h3>
               <small>已實現及未實現</small>
             </div>
             <b>
               <Signed value={r.gain} unit />
             </b>
-          </div>
-          <div className="yieldRow">
+          </button>
+          <button className="yieldRow" onClick={() => go('income')}>
             <span className="iconTile gold">
               <Coins size={19} />
             </span>
             <div>
-              <h3>累積現金股息</h3>
+              <h3>
+                累積現金股息 <ChevronRight size={13} />
+              </h3>
               <small>按入帳日統計</small>
             </div>
             <b>
               <Cash value={r.cash} unit />
             </b>
-          </div>
-          <div className="yieldRow">
+          </button>
+          <button className="yieldRow" onClick={() => go('income')}>
             <span className="iconTile violet">
               <Layers3 size={19} />
             </span>
             <div>
-              <h3>累積配股</h3>
+              <h3>
+                累積配股 <ChevronRight size={13} />
+              </h3>
               <small>已計入持股數量</small>
             </div>
             <b>
               <Cash value={r.shares} /> 股
             </b>
-          </div>
+          </button>
           <button className="payout" onClick={() => go('income')}>
             <span>
               今年已領{' '}
@@ -370,6 +388,81 @@ export function Overview() {
       </div>
       <Holdings />
     </>
+  )
+}
+export function GainDetail() {
+  const { desk: d, open, close, go } = useApp()
+  const r = d.report
+  return (
+    <Modal title="價差損益明細" sub="整體投資組合" close={close} wide>
+      <div className="stack">
+        <Notes report={r} />
+        <div className="metrics">
+          <Mini label="已實現價差">
+            <Signed unit value={r.incomplete ? null : r.realized} />
+          </Mini>
+          <Mini label="未實現價差">
+            <Signed unit value={r.incomplete ? null : r.floating} />
+          </Mini>
+          <Mini label="剩餘持股成本">
+            <Cash
+              unit
+              value={r.incomplete ? null : r.rows.reduce((total, row) => total + row.end.basis, 0)}
+            />
+          </Mini>
+        </div>
+        <div className="receipt">
+          <div>
+            價差合計
+            <b>
+              <Signed unit value={r.gain} />
+            </b>
+          </div>
+          <div>
+            已入帳現金股息
+            <b>
+              <Cash unit value={r.cash} />
+            </b>
+          </div>
+          <div className="total">
+            累積總損益
+            <b>
+              <Signed unit value={r.profit} />
+            </b>
+          </div>
+        </div>
+        <p className="minor">
+          賣出時以扣除費稅後的淨收入計算已實現價差。配股價值已反映在股數與平均成本，無須另加一次。
+        </p>
+        {!r.incomplete && (
+          <>
+            <h3>含息總損益走勢</h3>
+            <Trend items={d.items} from={d.first} to={d.ctx.today} mode="profit" />
+          </>
+        )}
+        <h3>各檔價差（含已清倉）</h3>
+        {r.rows.map((row) => (
+          <button
+            className="valuation"
+            key={row.code}
+            onClick={() => open({ type: 'detail', code: row.code })}
+          >
+            <strong>{row.code}</strong>
+            <span>
+              <small>已實現</small>
+              <Signed value={row.broken ? null : row.realized} />
+            </span>
+            <span>
+              <small>未實現</small>
+              <Signed value={row.broken ? null : row.floating} />
+            </span>
+          </button>
+        ))}
+        <button className="btn ghost" onClick={() => go('performance')}>
+          查看期間績效 <ArrowRight size={16} />
+        </button>
+      </div>
+    </Modal>
   )
 }
 function Visibility() {

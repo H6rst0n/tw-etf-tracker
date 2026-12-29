@@ -80,10 +80,18 @@ export function Settings() {
       <Panel title="帳本與儲存">
         {d.demo ? (
           <div className="stack">
-            <p>目前顯示虛構的示範資料。返回自己的帳本即可調整費率、啟用同步及備份。</p>
-            <button className="btn primary fit" onClick={real}>
-              回到我的帳本
-            </button>
+            <p>
+              目前顯示虛構的示範資料。返回自己的帳本即可調整費率與備份。從其他裝置帶來的 JSON
+              備份也可以直接還原。
+            </p>
+            <div className="inline">
+              <button className="btn primary fit" onClick={real}>
+                回到我的帳本
+              </button>
+              <button className="btn ghost fit" onClick={() => open({ type: 'backup' })}>
+                還原自己的帳本
+              </button>
+            </div>
           </div>
         ) : (
           <>

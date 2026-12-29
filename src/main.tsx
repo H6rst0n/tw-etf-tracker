@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { useDesk } from './storage/desk'
 import { DemoTag, ErrorText, UIContext, useApp, type Page, type Dialog } from './features/common'
-import { Overview, Performance, Detail } from './features/overview'
+import { Overview, Performance, Detail, GainDetail } from './features/overview'
 import { Transactions, IncomePage } from './features/records'
 import { TransactionForm, ImportForm, FeeForm, ConfirmDelete, EventForm } from './features/forms'
 import {
@@ -57,6 +57,8 @@ function DialogBox({ m }: { m: Dialog }) {
       return <Detail code={m.code} />
     case 'info':
       return <InfoDialog />
+    case 'gains':
+      return <GainDetail />
     case 'issues':
       return <IssuesDialog report={m.report} />
     case 'backup':
@@ -188,7 +190,7 @@ function App() {
     go('home')
   }
   function open(m: Dialog) {
-    if (d.demo && ['trade', 'import'].includes(m.type)) real()
+    if (d.demo && ['trade', 'import', 'backup'].includes(m.type)) real()
     setModal(m)
   }
   const close = () => setModal(null)
