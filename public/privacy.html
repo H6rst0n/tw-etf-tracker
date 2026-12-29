@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#103e37" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; object-src 'none'"
+    />
+    <title>隱私與資料使用說明 · 存股日誌</title>
+    <link rel="icon" href="./mark.svg" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f4f8f5;
+        color: #172f30;
+        font:
+          16px/1.85 'Segoe UI',
+          'PingFang TC',
+          'Microsoft JhengHei',
+          sans-serif;
+      }
+      main {
+        max-width: 760px;
+        margin: auto;
+        padding: 40px 22px 64px;
+      }
+      article {
+        background: white;
+        padding: clamp(20px, 5vw, 48px);
+        border: 1px solid #dbe7e0;
+        border-radius: 20px;
+      }
+      h1 {
+        font-size: clamp(21px, 4vw, 30px);
+        margin: 0;
+        line-height: 1.4;
+      }
+      h2 {
+        font-size: 19px;
+        margin: 1.5em 0 0.35em;
+      }
+      p {
+        margin: 0.55em 0;
+        color: #37524e;
+      }
+      a {
+        color: #116957;
+        text-underline-offset: 4px;
+      }
+      small {
+        color: #527169;
+      }
+      nav {
+        margin-bottom: 20px;
+      }
+      nav a {
+        display: flex;
+        gap: 11px;
+        text-decoration: none;
+        align-items: center;
+        font-weight: 700;
+        font-size: 19px;
+      }
+      aside {
+        background: #e7f6ec;
+        border-radius: 12px;
+        padding: 16px 19px;
+        margin-top: 25px;
+      }
+      code {
+        overflow-wrap: anywhere;
+        color: #105748;
+      }
+      footer {
+        margin-top: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav>
+        <a href="./"><img src="./mark.svg" alt="" width="35" height="35" />存股日誌</a>
+      </nav>
+      <article>
+        <h1>隱私與資料使用說明</h1>
+        <small>更新於 2026 年 12 月 30 日</small>
+        <aside>
+          目前公開版使用本機模式，無須登入。交易紀錄保存在目前瀏覽器。換裝置前請自行下載帳本備份，Google
+          Drive 同步尚未開放。
+        </aside>
+        <h2>本機保存與備份</h2>
+        <p>
+          本工具在瀏覽器的 IndexedDB 儲存交易、費率、手動修正、設定和試算所需的公開行情。Excel、CSV
+          與貼上內容都在瀏覽器解析。示範帳本屬虛構資料，與個人帳本分開。
+        </p>
+        <p>
+          本機資料持續保留到你清除網站資料或瀏覽器回收儲存空間為止。修改、刪除、批次匯入或合併前，系統會視情況保留最多五份本機舊版本。備份
+          JSON 檔沒有加密，請自己妥善保管。共用裝置的其他使用者可能看到留在這個瀏覽器的紀錄。
+        </p>
+        <h2>網站與歷史行情</h2>
+        <p>
+          本網站由 GitHub Pages 提供靜態網頁和整理過的公開收盤行情。網站服務商可因提供服務而取得 IP
+          等一般連線資訊，詳見
+          <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
+            >GitHub 隱私權聲明</a
+          >。本站沒有廣告、使用行為分析或集中保存帳本的資料庫。
+        </p>
+        <p>
+          首次同意後，瀏覽器才會向
+          <a href="https://finmind.github.io/">FinMind</a>
+          查詢個別標的的未還原收盤價、股利與分割資料。對方可見股票代號、查詢的固定日曆區間以及
+          IP。請求不包含你的買賣日期、持股數量、成交價、個人績效或 Google
+          帳號。你可以在設定停用查詢並清除歷史快取。
+        </p>
+        <h2>Google Drive 同步（目前公開版未啟用）</h2>
+        <p>下列內容僅適用於另外設定 Google 用戶端並自行授權的版本。</p>
+        <p>
+          只有選擇連結或重新連線時才會載入 Google 授權服務。使用 <code>openid</code> 辨認帳號，並使用
+          <code>drive.appdata</code> 讀寫該帳號內本應用程式的專用資料夾，不要求存取其他 Drive
+          檔案。各裝置需要分別授權同一個帳號。短效存取權杖僅留在記憶體，帳號識別碼保存在本機以區分帳本。
+        </p>
+        <p>
+          同步內容包含交易、備註、費率、手動修正與版本資料。每台裝置會在你自己的 Drive
+          保存同步副本。為避免已刪除的交易重新出現，會保留不含交易內容的刪除標記。未上線裝置和舊版副本在下次成功同步前可能仍保有舊資料。原始試算表、Google
+          憑證與第三方行情快取不隨帳本上傳。
+        </p>
+        <p>
+          存股日誌從 Google API
+          取得的資料只用來辨識帳本與執行你要求的同步，不作廣告、銷售、額外分析或訓練模型用途。資料使用與移轉遵循
+          <a href="https://developers.google.com/terms/api-services-user-data-policy"
+            >Google API 服務使用者資料政策</a
+          >，包含限制使用要求。另見
+          <a href="https://policies.google.com/privacy?hl=zh-TW">Google 隱私權政策</a>。
+        </p>
+        <h2>停止同步或移除資料</h2>
+        <p>
+          在「設定與資料」切回本機模式可停止同步，先前的帳本仍會保留。你可到
+          <a href="https://myaccount.google.com/connections">Google 帳戶的第三方連線</a>
+          撤銷授權。撤銷授權與刪除資料是兩個不同動作。
+        </p>
+        <p>
+          如需移除所有副本，先下載要保留的備份，再在每台裝置停止同步。到 Google Drive
+          網頁版的「設定」→「管理應用程式」找到本工具，在選項中刪除隱藏的應用程式資料。最後清除各瀏覽器對此網站來源儲存的資料，並自行處理已下載的備份檔。同一來源下其他網頁的資料也可能受到影響。
+        </p>
+        <h2>詢問與回報</h2>
+        <p>
+          請透過
+          <a href="https://github.com/H6rst0n/tw-etf-tracker/issues">GitHub 專案問題回報</a>
+          聯絡維護者。討論區是公開的，請只用虛構例子，不要附上個人帳本、電子郵件、帳戶資料、密碼或憑證。
+        </p>
+      </article>
+      <footer><a href="./">← 回到存股日誌</a></footer>
+    </main>
+  </body>
+</html>
