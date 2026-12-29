@@ -1,0 +1,72 @@
+name: Publish tracker and refresh quotes
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Asia/Taipei 18:17 on weekdays and a 20:17 retry for late quotes.
+    - cron: '17 10,12 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      skip: ${{ steps.quotes.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        id: pages
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check public quotes
+        id: quotes
+        run: npm run quotes
+        env:
+          PUBLISHED_BASE: ${{ steps.pages.outputs.base_url }}
+      - name: Unit tests and production build
+        if: steps.quotes.outputs.skip != 'true'
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+        run: npm run verify
+      - name: Check user flows with synthetic portfolios
+        if: github.event_name != 'schedule'
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          npm run test:ui
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.quotes.outputs.skip != 'true'
+        with:
+          path: dist
+  deploy:
+    needs: build
+    if: needs.build.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Publish tested static site
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
