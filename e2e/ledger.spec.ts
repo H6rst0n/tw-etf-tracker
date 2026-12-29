@@ -281,6 +281,53 @@ test('修改實收、還原來源、手機切換、績效和匯出', async ({ pa
   await page.locator('nav button').nth(0).click()
   await expect(page.locator('.heroStats')).toContainText('+$2,340')
 })
+test('帳本可選加密，另一個瀏覽器以密碼開啟後才預覽，不需連線查詢', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const calls = await prepare(page)
+  await paste(page)
+  await button(page, '匯入 2 筆').click()
+  await button(page, '先不用').click()
+  await checkResult(page, '1,350')
+  await page.locator('nav button').nth(4).click()
+  await button(page, '備份帳本').click()
+  await button(page, '下載加密備份').click()
+  const pw = crypto.randomUUID()
+  await label(page, '備份密碼').fill(pw)
+  await label(page, '再輸入一次').fill('different')
+  await button(page, '建立加密備份').click()
+  await expect(dialog(page)).toContainText('兩次輸入的備份密碼不同')
+  await label(page, '再輸入一次').fill(pw)
+  const encrypted = await downloadTemplate(page, '建立加密備份')
+  const raw = JSON.parse(encrypted.toString())
+  expect(raw.protected).toBe('tw-etf-tracker/locked-v1')
+  expect(raw.records).toBeUndefined()
+  expect(calls).toEqual([])
+  const mobile = await browser.newPage({ baseURL, viewport: { width: 320, height: 740 } })
+  try {
+    const outbound = await prepare(mobile)
+    await mobile.locator('nav button').nth(4).click()
+    await button(mobile, '還原自己的帳本').click()
+    await dialog(mobile)
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'transfer.json', mimeType: 'application/json', buffer: encrypted })
+    await label(mobile, '備份密碼').fill('unrelated-test-password')
+    await button(mobile, '解密並預覽').click()
+    await expect(dialog(mobile)).toContainText('未變更目前帳本')
+    await label(mobile, '備份密碼').fill(pw)
+    await button(mobile, '解密並預覽').click()
+    await expect(mobile.getByRole('dialog', { name: '還原預覽' })).toContainText('原有 0 筆，新增 2 筆')
+    await button(mobile, '確認合併').click()
+    await button(mobile, '先不用').click()
+    await expect(mobile.locator('.heroStats')).toContainText('+$1,350')
+    await expect(mobile.locator('.balance')).toContainText('$18,600')
+    expect(outbound).toEqual([])
+  } finally {
+    await mobile.close()
+  }
+})
 test('拒絕自動查詢、重複列、錯誤與超賣保護', async ({ page }) => {
   const calls = await prepare(page)
   await paste(page, table + '\n' + table.split('\n')[1] + '\n2025/02/30\t0050\t買進\t10\t20\t0\t0')

@@ -10,6 +10,7 @@ import {
   FileUp,
   HardDrive,
   History,
+  LockKeyhole,
   RefreshCw,
   Settings2,
   ShieldCheck,
@@ -18,6 +19,14 @@ import {
 import { db } from '../storage/db'
 import { label, type Decision } from '../storage/book'
 import { download } from '../storage/import'
+import {
+  fileLimit,
+  isLocked,
+  lockBackup,
+  openBackup,
+  plainBackup,
+  type LockedFile,
+} from '../storage/backup'
 import { todayTW, unpack, type Book } from '../domain/model'
 import { loadGoogle, configId, validClient, driveEnabled } from '../sync/drive'
 import { Actions, ErrorText, Modal, Panel, useApp, useJob } from './common'
@@ -623,8 +632,12 @@ export function ReviewDialog({ review: r }: { review: Review }) {
 export function BackupDialog() {
   const { desk: d, close } = useApp()
   const file = useRef<HTMLInputElement>(null)
+  const pass = useRef<HTMLInputElement>(null)
+  const twice = useRef<HTMLInputElement>(null)
+  const [locked, setLocked] = useState<LockedFile | null>(null)
+  const [protect, setProtect] = useState(false)
   const [copies, set] = useState<{ id?: number; at: number; book: Book }[]>([])
-  const { run, saving, error } = useJob()
+  const { run, saving, error, setError } = useJob()
   useEffect(() => {
     void db.copies.where('scope').equals(d.scope).reverse().toArray().then(set)
   }, [d.scope])
@@ -633,21 +646,104 @@ export function BackupDialog() {
       await d.restore(value)
       close()
     })
+  if (locked || protect)
+    return (
+      <Modal title={locked ? '開啟加密備份' : '下載加密備份'} close={close}>
+        <form
+          className="stack"
+          autoComplete="off"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void run(async () => {
+              const password = pass.current?.value || ''
+              if (locked) {
+                const raw = await openBackup(locked, password)
+                if (pass.current) pass.current.value = ''
+                await d.restore(raw)
+                close()
+                return
+              }
+              if (password !== twice.current?.value) throw Error('兩次輸入的備份密碼不同。')
+              const value = await lockBackup(d.book, password)
+              download(
+                '存股日誌-' + todayTW() + '-加密-v1.json',
+                JSON.stringify(value),
+                'application/json',
+              )
+              setProtect(false)
+              d.notify('已產生加密備份，請分開保管檔案和密碼。')
+            })
+          }}
+        >
+          <p>
+            {locked
+              ? '輸入匯出時設定的密碼，解密後會先顯示合併預覽。'
+              : '請使用至少 12 個字元的獨立密碼。這個密碼只保護下載的檔案，瀏覽器內的帳本不會上鎖。'}
+          </p>
+          <label>
+            備份密碼
+            <input type="password" ref={pass} required maxLength={256} autoComplete="new-password" />
+          </label>
+          {!locked && (
+            <label>
+              再輸入一次
+              <input type="password" ref={twice} required maxLength={256} autoComplete="new-password" />
+            </label>
+          )}
+          <small>
+            密碼只在裝置上使用，網站不會保存。密碼遺失就無法開啟這份備份。請勿使用
+            Google、券商或銀行密碼。
+          </small>
+          <ErrorText text={error} />
+          <footer className="actions">
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={saving}
+              onClick={() => {
+                setLocked(null)
+                setProtect(false)
+                setError('')
+              }}
+            >
+              返回
+            </button>
+            <button type="submit" className="btn primary" disabled={saving}>
+              {saving ? '處理中…' : locked ? '解密並預覽' : '建立加密備份'}
+            </button>
+          </footer>
+        </form>
+      </Modal>
+    )
   return (
     <Modal title="備份與還原" close={close}>
       <div className="stack">
         <p>
           JSON 包含目前的交易、費率和手動修正。沒有 Google
-          憑證或第三方行情。備份檔含個人資料，請妥善保管。
+          憑證或第三方行情。一般備份可直接讀取，若需透過雲端或其他裝置傳送，建議選擇加密備份。
         </p>
         <button
           className="btn primary"
+          disabled={saving}
           onClick={() =>
-            download('存股日誌-' + todayTW() + '-v1.json', JSON.stringify(d.book), 'application/json')
+            void run(async () => {
+              download('存股日誌-' + todayTW() + '-v1.json', plainBackup(d.book), 'application/json')
+            })
           }
         >
           <Download size={17} />
           下載帳本備份
+        </button>
+        <button
+          className="btn ghost"
+          disabled={saving}
+          onClick={() => {
+            setError('')
+            setProtect(true)
+          }}
+        >
+          <LockKeyhole size={17} />
+          下載加密備份
         </button>
         <input
           type="file"
@@ -659,13 +755,18 @@ export function BackupDialog() {
             e.target.value = ''
             if (f)
               void run(async () => {
-                if (f.size > 20 * 1024 * 1024) throw Error('備份檔需小於 20 MB')
+                if (f.size > fileLimit) throw Error('備份檔過大，請確認是否為本工具匯出的檔案。')
                 let raw
                 try {
                   raw = JSON.parse(await f.text())
                 } catch {
                   throw Error('無法讀取備份檔，請確認檔案格式。')
                 }
+                if (isLocked(raw)) {
+                  setLocked(raw)
+                  return
+                }
+                if (f.size > 20 * 1024 * 1024) throw Error('一般備份檔需小於 20 MB')
                 await d.restore(raw)
                 close()
               })

@@ -17,6 +17,8 @@ for (const item of files) {
   if (!allowed.test(relative) || item.isSymbolicLink())
     throw Error('Unexpected release file: ' + relative)
   const raw = await readFile(path, 'utf8')
+  if (/"protected"\s*:\s*"tw-etf-tracker\/locked-v1"/.test(raw))
+    throw Error('Backup file in release: ' + relative)
   if (
     /-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[A-Za-z0-9]{18,}|GOCSPX-[A-Za-z0-9_-]{10,}|AIza[0-9A-Za-z_-]{35}|@gmail\.com|[A-Za-z]:\\+Users\\+|"(?:client_secret|refresh_token|access_token)"\s*:|"format"\s*:\s*1\s*,\s*"records"\s*:/.test(
       raw,
