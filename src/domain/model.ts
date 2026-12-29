@@ -44,9 +44,9 @@ export type Quote = {
   name: string
   price: number | null
   day: Day | null
-  exchange: '上市' | '上櫃'
+  exchange: '上市' | '上櫃' | '興櫃'
 }
-export type Market = { quotes: Record<string, Quote>; twse: Day; tpex: Day }
+export type Market = { quotes: Record<string, Quote>; twse: Day; tpex: Day; esb?: Day }
 export type History = {
   code: string
   at: number
@@ -54,6 +54,9 @@ export type History = {
   prices: Record<Day, number>
   errors: string[]
   start: Day
+  emergingThrough?: Day
+  missingAverages?: Day[]
+  priceVersion?: number
 }
 export type Context = {
   market: Market
@@ -85,6 +88,14 @@ export function yearAfter(s: Day) {
 export const validCode = (s: unknown): s is string =>
   typeof s === 'string' && /^(?:[1-9]\d{3}|00\d{2,4}[ABDLRTU]?)$/.test(s)
 export const isEtf = (s: string) => s.startsWith('00')
+export function isEmerging(ctx: Context, code: Code, date: Day = ctx.today) {
+  return (
+    ctx.market.quotes[code]?.exchange === '興櫃' || date <= (ctx.history[code]?.emergingThrough || '')
+  )
+}
+export function priceLabel(ctx: Context, code: Code, date?: Day) {
+  return isEmerging(ctx, code, date) ? '興櫃日均價' : '收盤價'
+}
 export const eventKey = (c: Code, k: Kind, d: Day) => [c, k, d].join(':')
 export const sortTrades = (a: Trade, b: Trade) =>
   a.day.localeCompare(b.day) || a.order - b.order || a.id.localeCompare(b.id)

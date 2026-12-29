@@ -11,6 +11,7 @@ import {
   sortTrades,
   unpack,
   days,
+  priceLabel,
 } from './model'
 
 export type Income = {
@@ -27,7 +28,7 @@ export type Income = {
 type State = { day: Day; qty: number; basis: number; realized: number; avg: number; pending: number }
 type Warning = { day: Day; msg: string; hard: boolean; tradeId?: string }
 type Move = Flow & { trade?: Trade; income?: Income }
-type Price = { date: Day; close: number }
+type Price = { date: Day; close: number; label: string; manual: boolean }
 export type Ledger = {
   code: Code
   states: State[]
@@ -36,6 +37,7 @@ export type Ledger = {
   events: Income[]
   warnings: Warning[]
   prices: Price[]
+  missingAverages: Day[]
   actions: Action[]
   start: Day
   source?: Day
@@ -57,6 +59,7 @@ export function position(l: Ledger, end: Day) {
 }
 export function closeAt(l: Ledger, end: Day) {
   const p = lastBefore(l.prices, end, (q) => q.date)
+  if (p && l.missingAverages.some((day) => day > p.date && day <= end)) return null
   if (!p || l.actions.some((a) => a.kind !== 'price' && a.day > p.date && a.day <= end && !a.ignore))
     return null
   return p
@@ -78,11 +81,15 @@ export function createLedger(code: Code, trades: Trade[], corrections: Action[],
   const original = new Map(raw.map((a) => [a.id, a]))
   const previous = new Map(original)
   const prices: Record<Day, number> = { ...ctx.history[code]?.prices }
+  const manualPrices = new Set<Day>()
   const quote = ctx.market.quotes[code]
   if (quote?.day && quote.price) prices[quote.day] = quote.price
   for (const a of corrections) {
     previous.set(a.id, a)
-    if (a.kind === 'price' && !a.ignore && a.rate > 0) prices[a.day] = a.rate
+    if (a.kind === 'price' && !a.ignore && a.rate > 0) {
+      prices[a.day] = a.rate
+      manualPrices.add(a.day)
+    }
   }
   const actions = [...previous.values()]
     .filter((a) => a.kind !== 'price')
@@ -112,9 +119,12 @@ export function createLedger(code: Code, trades: Trade[], corrections: Action[],
   for (const day of [...timeline.keys()].sort()) {
     if (day > today) break
     const { trades: ts, events: as } = timeline.get(day)!
-    for (const [key, r] of waiting) if (r.pay && r.pay <= day) waiting.delete(key)
     // Freeze eligibility before processing ANY event or trade on this date.
     const eligible = Math.max(0, qty - pending())
+    if (as.some((a) => !a.ignore) && [...waiting.values()].some((v) => !v.pay && v.n > 0)) {
+      warn(day, '前次配股缺撥入日，請核對後續除權息資格', true)
+    }
+    for (const [key, r] of waiting) if (r.pay && r.pay <= day) waiting.delete(key)
     for (const a of as) {
       if (!eligible) continue
       const manual = a.origin === '手動',
@@ -133,6 +143,14 @@ export function createLedger(code: Code, trades: Trade[], corrections: Action[],
       }
       events.push(row)
       if (a.ignore) continue
+      if (
+        manual &&
+        org &&
+        ((org.rate > 0 && (org.rate !== a.rate || (org.denominator ?? 1) !== (a.denominator ?? 1))) ||
+          (org.pay && org.pay !== a.pay))
+      ) {
+        warn(day, day + ' 公告與修正不同，已採手動資料')
+      }
       if (a.check) {
         warn(day, a.check, true)
         row.issue = a.check
@@ -147,7 +165,8 @@ export function createLedger(code: Code, trades: Trade[], corrections: Action[],
           row.issue = '待核對配股率及撥入日'
           warn(day, '股票股利按公告估算，請核對配股率與撥入日')
         }
-        if (row.pending) waiting.set(a.id, { n: row.amount, pay: a.pay })
+        // Replay each historical day using shares actually available on that day.
+        if (!a.pay || a.pay > day) waiting.set(a.id, { n: row.amount, pay: a.pay })
         qty += row.amount
         if (!amount.isInteger() && a.oddCash == null && a.actual == null) {
           row.issue = '畸零股折現待核對'
@@ -227,15 +246,22 @@ export function createLedger(code: Code, trades: Trade[], corrections: Action[],
     actions,
     start,
     raw,
+    missingAverages: (hist?.missingAverages ?? []).filter((day) => !prices[day]),
     prices: Object.entries(prices)
       .filter(([d, n]) => n > 0 && d <= today)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, close]) => ({ date, close })),
+      .map(([date, close]) => ({
+        date,
+        close,
+        label: priceLabel(ctx, code, date),
+        manual: manualPrices.has(date),
+      })),
     transactions: trades,
     source: quote?.day ?? undefined,
   }
   const last = balances(result, today)
-  if (last.qty && last.value == null) warn(today, '無有效收盤價，請補登收盤價', true)
+  if (last.qty && last.value == null)
+    warn(today, '缺少有效行情，請補登' + priceLabel(ctx, code, today), true)
   else if (last.qty && last.quote && days(last.quote.date, today) > 7)
     warn(today, '行情已超過七天，請確認是否停牌')
   return result
@@ -269,7 +295,19 @@ export function performance(items: Ledger[], range: Range) {
       const active = !!(open.qty || end.qty || m.length)
       const individual = l.warnings.filter((w) => w.day <= to)
       if (active) {
-        if (open.value === null || end.value === null) issues.add(l.code + ' 缺少期間行情')
+        for (const [value, day] of [
+          [open.value, prior],
+          [end.value, to],
+        ] as const) {
+          if (value !== null) continue
+          const missing = lastBefore(l.missingAverages, day, (d) => d)
+          issues.add(
+            l.code +
+              (missing
+                ? ' 缺少 ' + missing + ' 興櫃日均價，請補登行情'
+                : ' 缺少期間行情（' + day + ' 或之前）'),
+          )
+        }
         for (const w of individual) (w.hard ? issues : notices).add(l.code + ' ' + w.msg)
       }
       if (open.value) flows.push({ date: prior, money: -open.value })

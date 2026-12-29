@@ -303,6 +303,14 @@ tr:last-child td {
   text-align: left;
   vertical-align: middle;
 }
+.basisTag {
+  display: inline-block;
+  font-size: 0.68rem;
+  color: #096257;
+  margin-inline-start: 0.32rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .stockid strong {
   font-size: 15px;
   line-height: 1.42;

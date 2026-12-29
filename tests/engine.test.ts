@@ -1,5 +1,5 @@
 import { expect, it, describe } from 'vitest'
-import { performance, createLedger, yearly } from '../src/domain/engine'
+import { performance, createLedger, yearly, position } from '../src/domain/engine'
 import { returns, cost } from '../src/domain/finance'
 import {
   type Day,
@@ -84,6 +84,41 @@ describe('持股與損益', () => {
     const r = calc([tx(1000, 33), tx(-100, 32, '2025-04-01')], [a, price(31)])
     expect(r).toMatchObject({ realized: 200, shares: 100, floating: 1000, profit: 1200 })
     expect(r.rows[0].end.avg).toBe(30)
+  })
+  it('已撥入的歷史配股不能溯及計入撥入前的配息資格或可賣股數', () => {
+    const a = event('stock', 0.1, '2025-02-10', '2025-03-10')
+    const l = createLedger(
+      code,
+      [tx()],
+      [
+        a,
+        event('cash', 1, '2025-02-25', '2025-03-12'),
+        event('cash', 1, '2025-03-10', '2025-03-19'),
+        event('cash', 1, '2025-03-11', '2025-03-22'),
+        price(29),
+      ],
+      ctx,
+    )
+    expect(position(l, '2025-03-02')).toMatchObject({ qty: 1100, pending: 100 })
+    expect(position(l, '2025-03-10')).toMatchObject({ qty: 1100, pending: 0 })
+    expect(l.events.filter((i) => i.action.kind === 'cash').map((i) => i.eligible)).toEqual([
+      1000, 1000, 1100,
+    ])
+    expect(calc([tx(), tx(-1100, 31, '2025-02-13')], [a, price(31)]).issues.join(' ')).toContain('待撥')
+    expect(calc([tx(), tx(-1100, 31, '2025-03-10')], [a, price(31)]).profit).toBe(4100)
+  })
+  it('同日公告回補不會覆蓋手動修正或重複入帳', () => {
+    const original = event('cash', 1, '2025-03-02', '2025-03-30')
+    const a: Action = { ...original, rate: 1.2, origin: '手動' }
+    const l = createLedger(code, [tx()], [a, price(31)], {
+      ...ctx,
+      history: { [code]: { code, at: 1, prices: {}, actions: [original], errors: [], start } },
+    })
+    const r = performance([l], { from: start, to: today })
+    expect(r.cash).toBe(1200)
+    expect(l.events).toHaveLength(1)
+    expect(l.events[0].original).toEqual(original)
+    expect(r.notices.join(' ')).toContain('已採手動')
   })
   it('分割調整與反分割折現', () => {
     const r = calc([tx(1000, 160, start, 0, 0, '0050')], [price(40)])

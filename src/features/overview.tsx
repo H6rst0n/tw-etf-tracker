@@ -14,7 +14,18 @@ import {
   Wallet,
 } from 'lucide-react'
 import { type Ledger, balances, performance, yearly, earliest, type Report } from '../domain/engine'
-import { amount, dollars, percent, days, shift, yearAfter, tone, validDay } from '../domain/model'
+import {
+  amount,
+  dollars,
+  percent,
+  days,
+  shift,
+  yearAfter,
+  tone,
+  validDay,
+  isEmerging,
+  priceLabel,
+} from '../domain/model'
 import {
   Cash,
   Empty,
@@ -504,7 +515,7 @@ export function Holdings() {
   const headers: [number, string][] = [
     [3, '股數'],
     [4, '平均成本'],
-    [5, '收盤價'],
+    [5, rows.some((r) => isEmerging(d.ctx, r.code)) ? '估值單價' : '收盤價'],
     [1, '持股市值'],
     [7, '已實現'],
     [8, '未實現'],
@@ -725,7 +736,7 @@ function Calculation({ r, from, to }: { r: Report; from: string; to: string }) {
             </b>
           </div>
         </div>
-        <h3>各標的收盤估值日</h3>
+        <h3>各標的估值日與價格</h3>
         {r.rows
           .filter((x) => x.active)
           .map((x) => (
@@ -734,19 +745,33 @@ function Calculation({ r, from, to }: { r: Report; from: string; to: string }) {
               <span>
                 期初 {x.open.qty ? (x.open.quote?.date ?? '待補') : '無持股'}
                 <small>
+                  {x.open.qty && x.open.quote
+                    ? (x.open.quote.manual ? '手動' : '') +
+                      x.open.quote.label +
+                      ' ' +
+                      amount(x.open.quote.close, 4) +
+                      ' 元 · '
+                    : ''}
                   <Cash value={x.open.value} unit />
                 </small>
               </span>
               <span>
                 期末 {x.end.qty ? (x.end.quote?.date ?? '待補') : '無持股'}
                 <small>
+                  {x.end.qty && x.end.quote
+                    ? (x.end.quote.manual ? '手動' : '') +
+                      x.end.quote.label +
+                      ' ' +
+                      amount(x.end.quote.close, 4) +
+                      ' 元 · '
+                    : ''}
                   <Cash value={x.end.value} unit />
                 </small>
               </span>
             </div>
           ))}
         <p className="minor">
-          期初採起日前最近有效收盤，期末採迄日或之前的最近有效收盤。資金進出依台北日期計入。報酬率合併所有標的重算。
+          期初取起日前、期末取迄日或之前最近有效行情。上市及上櫃採收盤價，興櫃採日均價。資金進出依台北日期計入。報酬率合併所有標的重算。
         </p>
         <h3>期間內的資金進出 · {movements.length} 筆</h3>
         {movements.slice(0, cap).map((m, i) => (
@@ -834,6 +859,13 @@ export function Performance() {
           <Notes report={r} />
           <Panel title="區間績效" description={from + ' 至 ' + end} action={<Help />}>
             <Stats r={r} />
+            {r.rows.some(
+              (x) =>
+                x.active &&
+                (x.open.quote?.label === '興櫃日均價' ||
+                  x.end.quote?.label === '興櫃日均價' ||
+                  isEmerging(d.ctx, x.code, end)),
+            ) && <p className="minor">此區間含興櫃股票，興櫃日均價用於估值，上市及上櫃採收盤價。</p>}
             <div className="inline summaryLine">
               <span>
                 價差 <Signed value={r.gain} unit />
@@ -933,7 +965,10 @@ export function Detail({ code }: { code: string }) {
       <div className="stack">
         <div className="between">
           <span className="muted">
-            {l.start} 起 · {pos.quote?.date ?? '無'} 收盤
+            {l.start} 起 ·{' '}
+            {pos.quote
+              ? pos.quote.date + (pos.quote.manual ? ' 手動' : ' ') + pos.quote.label
+              : '缺少行情'}
           </span>
           {!d.demo && (
             <button className="link" onClick={() => trade(code)}>
@@ -949,7 +984,7 @@ export function Detail({ code }: { code: string }) {
           <Mini label="平均成本">
             <Cash value={pos.avg} digits={4} />
           </Mini>
-          <Mini label="收盤價">
+          <Mini label={pos.quote?.label ?? priceLabel(d.ctx, code)}>
             <Cash value={pos.quote?.close} digits={2} />
           </Mini>
           <Mini label="市值">
@@ -1000,7 +1035,7 @@ export function Detail({ code }: { code: string }) {
         {!d.demo && (
           <button className="btn ghost" onClick={() => open({ type: 'event', code })}>
             <Plus size={16} />
-            補登股利、分割或收盤價
+            補登股利、分割或{priceLabel(d.ctx, code)}
           </button>
         )}
       </div>

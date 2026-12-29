@@ -15,6 +15,7 @@ import {
   amount,
   dollars,
   percent,
+  isEmerging,
   tone,
   type Trade,
   type Action,
@@ -88,7 +89,10 @@ export function Stock({ code, small = false }: { code: Code; small?: boolean }) 
         {code.startsWith('00') ? code.slice(-2) : code.slice(0, 2)}
       </i>
       <span>
-        <strong>{code}</strong>
+        <strong>
+          {code}
+          {isEmerging(desk.ctx, code) && <span className="basisTag">興櫃日均價</span>}
+        </strong>
         <small>{desk.ctx.market.quotes[code]?.name || '自訂標的'}</small>
       </span>
     </span>

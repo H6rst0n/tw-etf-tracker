@@ -108,12 +108,17 @@ function Header() {
   const { desk: d, open, page, trade, go } = useApp()
   const entry = pages.find((p) => p[0] === page)!
   const market = d.ctx.market
+  const hasEsb = d.codes.some((code) => market.quotes[code]?.exchange === '興櫃')
   const date =
-    market.twse && market.twse === market.tpex
-      ? market.twse.replaceAll('-', '/') + ' 收盤'
-      : market.twse
-        ? '上市 ' + market.twse.slice(5) + ' · 上櫃 ' + market.tpex.slice(5)
-        : '取得行情中'
+    hasEsb && market.esb
+      ? market.twse === market.tpex && market.tpex === market.esb
+        ? market.esb.replaceAll('-', '/') + ' 盤後行情'
+        : '各市場行情日期'
+      : market.twse && market.twse === market.tpex
+        ? market.twse.replaceAll('-', '/') + ' 收盤'
+        : market.twse
+          ? '上市 ' + market.twse.slice(5) + ' · 上櫃 ' + market.tpex.slice(5)
+          : '取得行情中'
   const SyncIcon =
     d.sync === 'local' || d.demo
       ? HardDrive

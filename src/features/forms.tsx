@@ -11,6 +11,8 @@ import {
   todayTW,
   eventKey,
   kindLabels,
+  priceLabel,
+  isEmerging,
   defaultFees,
 } from '../domain/model'
 import { cost } from '../domain/finance'
@@ -185,6 +187,9 @@ export function TransactionForm({ initial, code: seed }: { initial?: Trade; code
             </div>
           )
         )}
+        {isEmerging(d.ctx, code, day || d.ctx.today) && validCode(code) && (
+          <small>興櫃以成交日均價估值。記帳時請填自己的實際成交單價。</small>
+        )}
         {validCode(code) && !d.ctx.market.quotes[code] && (
           <small>最新清單沒有此代號。請確認為新臺幣 ETF 或普通股，可於股利頁補登歷史價格。</small>
         )}
@@ -322,6 +327,7 @@ export function EventForm({
   const isPrice = kind === 'price',
     isSplit = kind === 'split',
     isStock = kind === 'stock'
+  const priceText = priceLabel(d.ctx, code, day || d.ctx.today)
   const key = eventKey(code, kind, day)
   const existing = d.actions.find((v) => v.id === key)
   const before = d.items.find((l) => l.code === code)?.raw.find((v) => v.id === key)
@@ -405,7 +411,7 @@ export function EventForm({
             >
               {Object.entries(kindLabels).map(([k, v]) => (
                 <option value={k} key={k}>
-                  {v}
+                  {k === 'price' ? priceText : v}
                 </option>
               ))}
             </select>
@@ -474,7 +480,7 @@ export function EventForm({
           )}
           <label>
             {isPrice
-              ? '收盤價'
+              ? priceText
               : isSplit
                 ? '分割後股數'
                 : isStock
@@ -516,6 +522,18 @@ export function EventForm({
             </label>
           )}
         </div>
+        {isPrice && priceText === '興櫃日均價' && (
+          <small>
+            請填櫃買中心公布的當日加權平均成交價。
+            <a
+              href="https://www.tpex.org.tw/zh-tw/esb/trading/info/stock-pricing.html"
+              target="_blank"
+              rel="noreferrer"
+            >
+              查詢興櫃個股歷史行情
+            </a>
+          </small>
+        )}
         {isStock && <small>例如每千股配 100 股，請填 0.1。待撥股數另列，請依公告填寫撥入日。</small>}
         {isSplit && <small>1 拆 4 填入分割前 1、分割後 4。7 合 1 填入分割前 7、分割後 1。</small>}
         <label>

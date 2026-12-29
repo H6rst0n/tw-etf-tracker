@@ -12,7 +12,16 @@ import {
   id,
 } from '../domain/model'
 import { ledgers, performance, earliest } from '../domain/engine'
-import { db, getSetting, setSetting, read, save, quoteCache, historyFor } from './db'
+import {
+  getSetting,
+  setSetting,
+  read,
+  save,
+  quoteCache,
+  historyFor,
+  stopHistory,
+  storeHistoryIfAllowed,
+} from './db'
 import {
   compare,
   previewBackup,
@@ -76,6 +85,27 @@ export function useDesk() {
     setActive(next)
   }
   const historyCtl = useRef<AbortController | null>(null)
+  const privacyChannel = useRef<BroadcastChannel | null>(null)
+  const stopQueries = () => {
+    historyCtl.current?.abort()
+    setHist({})
+    setProgress('')
+    enableConsent(false)
+    setAskHistory(false)
+  }
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('tw-etf-tracker:stop-history')
+    privacyChannel.current = channel
+    // Only accept revocation. Another tab can never grant consent by message.
+    channel.onmessage = (event) => {
+      if (event.data === 'stop') stopQueries()
+    }
+    return () => {
+      privacyChannel.current = null
+      channel.close()
+    }
+  }, [])
   useEffect(() => {
     if (!message) return
     const timer = setTimeout(() => note(''), 5500)
@@ -155,11 +185,24 @@ export function useDesk() {
       const list = ids.filter((code, i) => force || needsHistory(existing[code], starts[i]))
       let done = 0
       for (const code of list) {
+        if (!(await getSetting('consent', false))) {
+          if (!ctl.signal.aborted) stopQueries()
+          return
+        }
         if (ctl.signal.aborted) return
         setProgress('更新 ' + code + ' · ' + ++done + '/' + list.length)
-        const h = await fetchHistory(code, existing[code], ctl.signal, starts[ids.indexOf(code)])
+        const h = await fetchHistory(
+          code,
+          existing[code],
+          ctl.signal,
+          starts[ids.indexOf(code)],
+          market.quotes[code],
+        )
         if (ctl.signal.aborted) return
-        await db.history.put(h)
+        if (!(await storeHistoryIfAllowed(h))) {
+          if (!ctl.signal.aborted) stopQueries()
+          return
+        }
         if (!ctl.signal.aborted) setHist((prev) => ({ ...prev, [code]: h }))
       }
     })()
@@ -176,9 +219,10 @@ export function useDesk() {
   }, [codes, earliestDates, refresh, ready, consent, demo, today, currentScope, bump])
   async function chooseConsent(value: boolean) {
     if (!value) {
-      historyCtl.current?.abort()
-      setHist({})
-      await db.history.clear()
+      stopQueries()
+      await stopHistory()
+      privacyChannel.current?.postMessage('stop')
+      return
     }
     await setSetting('consent', value)
     enableConsent(value)

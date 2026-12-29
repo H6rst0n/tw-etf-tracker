@@ -8,6 +8,8 @@ import {
   eventKey,
   todayTW,
   days,
+  isEtf,
+  type Quote,
 } from '../domain/model'
 import { D } from '../domain/finance'
 
@@ -15,19 +17,24 @@ export const license = 'https://data.gov.tw/license'
 export function parseMarket(data: any): Market {
   if (!data || !validDay(data.twse?.date) || !validDay(data.tpex?.date)) throw Error('讀取行情失敗')
   const result: Market = { quotes: {}, twse: data.twse.date, tpex: data.tpex.date }
-  for (const m of ['twse', 'tpex'] as const) {
+  if (validDay(data.esb?.date)) result.esb = data.esb.date
+  for (const m of ['twse', 'tpex', 'esb'] as const) {
+    if (m === 'esb' && !result.esb) continue
     for (const [code, row] of Object.entries(data[m].rows) as [
       string,
       [string, number | null, Day | null],
     ][]) {
       if (!validCode(code) || !Array.isArray(row) || typeof row[0] !== 'string') continue
+      // During a board transfer the older feed may still report the same identifier.
+      const current = result.quotes[code]
+      if (current && data[m].date <= (current.exchange === '上市' ? result.twse : result.tpex)) continue
       const [name, price, day] = row
       result.quotes[code] = {
         code,
         name,
         price: price && price > 0 ? price : null,
         day: validDay(day) ? day : null,
-        exchange: m === 'twse' ? '上市' : '上櫃',
+        exchange: m === 'twse' ? '上市' : m === 'tpex' ? '上櫃' : '興櫃',
       }
     }
   }
@@ -150,14 +157,94 @@ const endpoint = 'https://api.finmindtrade.com/api/v4/data'
 const names = ['TaiwanStockDividend', 'TaiwanStockSplitPrice', 'TaiwanStockPrice']
 let lastStart = 0
 let blockedUntil = 0
+const priceVersion = 2
+async function query(params: URLSearchParams, signal: AbortSignal): Promise<Row[]> {
+  signal.throwIfAborted()
+  if (Date.now() < blockedUntil) throw Error('達查詢上限，稍後重試')
+  const wait = Math.max(lastStart + 320 - Date.now(), 0)
+  lastStart = Date.now() + wait
+  if (wait) await new Promise((r) => setTimeout(r, wait))
+  signal.throwIfAborted()
+  const r = await fetch(endpoint + '?' + params, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+  })
+  if (r.status === 429 || r.status === 402) {
+    blockedUntil = Date.now() + 3600000
+    throw Error('達查詢上限')
+  }
+  if (!r.ok) throw Error('HTTP ' + r.status)
+  const body = await r.json()
+  if (body.status !== 200 || !Array.isArray(body.data)) throw Error('資料格式異常')
+  return body.data
+}
+let marketTypes: { date: Day; through: Map<string, Day> } | undefined
+// TaiwanStockInfo retains the last emerging-market date after a listing or OTC transfer.
+async function emergingEnd(code: string, signal: AbortSignal, date: Day) {
+  if (isEtf(code)) return undefined
+  if (marketTypes?.date !== date) {
+    const all = await query(new URLSearchParams({ dataset: 'TaiwanStockInfo' }), signal)
+    const through = new Map<string, Day>()
+    for (const row of all) {
+      if (row.type !== 'emerging' || !validCode(row.stock_id) || !validDay(row.date)) continue
+      if ((through.get(row.stock_id) || '') < row.date) through.set(row.stock_id, row.date)
+    }
+    if (!through.size) throw Error('市場別資料異常')
+    marketTypes = { date, through }
+  }
+  return marketTypes.through.get(code)
+}
+export function parsePrices(
+  code: string,
+  rows: Row[],
+  date: Day,
+  through: Day | undefined,
+  old?: History,
+  quote?: Quote,
+) {
+  const prices: Record<Day, number> = { ...old?.prices }
+  const missing = new Set(old?.missingAverages)
+  const data = rows
+    .filter(
+      (r): r is Row & { date: string } => r.stock_id === code && validDay(r.date) && r.date <= date,
+    )
+    .sort((a, b) => a.date.localeCompare(b.date))
+  for (const [i, r] of data.entries()) {
+    if (!through || r.date > through) {
+      if (value(r.close) > 0) prices[r.date] = value(r.close)
+      continue
+    }
+    // Emerging shares have no close. The next emerging-market row's "open"
+    // records the previous volume-weighted average, never the last trade.
+    if (value(r.Trading_Volume) <= 0) continue
+    const next = data[i + 1]
+    const mean = next && next.date > r.date && next.date <= through ? value(next.open) : 0
+    const high = value(r.max),
+      low = value(r.min)
+    if (mean > 0 && high > 0 && low > 0 && mean >= low - 0.005 && mean <= high + 0.005) {
+      prices[r.date] = mean
+      missing.delete(r.date)
+    } else if (!prices[r.date]) missing.add(r.date)
+  }
+  if (quote?.day && quote.price && quote.exchange === '興櫃') {
+    prices[quote.day] = quote.price
+    missing.delete(quote.day)
+  }
+  return { prices, missingAverages: [...missing].sort() }
+}
 export async function fetchHistory(
   code: string,
   old: History | undefined,
   signal: AbortSignal,
   from: Day,
+  quote?: Quote,
 ): Promise<History> {
   if (!validCode(code) || !validDay(from)) throw Error('查詢條件錯誤')
   const date = todayTW()
+  // Older snapshots used the "close" field unconditionally. Rebuild their price history.
+  if (old && old.priceVersion !== priceVersion && !isEtf(code))
+    old = { ...old, prices: {}, missingAverages: [] }
   // Always use calendar blocks instead of a client's actual trade dates.
   const start = Math.max(1992, Number(from.slice(0, 4)) - 1) + '-01-01'
   const priceStart =
@@ -165,33 +252,22 @@ export async function fetchHistory(
       ? Math.max(+old.start.slice(0, 4), +date.slice(0, 4) - 1) + '-01-01'
       : start
   const failed: string[] = []
+  let through = old?.emergingThrough
+  try {
+    through = quote?.exchange === '興櫃' ? date : await emergingEnd(code, signal, date)
+  } catch {
+    signal.throwIfAborted()
+    failed.push('歷史市場別未確認，請稍後重試')
+  }
   const sets: Row[][] = []
   for (const [i, dataset] of names.entries()) {
     try {
-      signal.throwIfAborted()
-      if (Date.now() < blockedUntil) throw Error('達查詢上限，稍後重試')
-      const wait = Math.max(lastStart + 320 - Date.now(), 0)
-      lastStart = Date.now() + wait
-      if (wait) await new Promise((r) => setTimeout(r, wait))
-      signal.throwIfAborted()
       const params = new URLSearchParams({
         dataset,
         data_id: code,
         start_date: i === 2 ? priceStart : '2005-05-01',
       })
-      const r = await fetch(endpoint + '?' + params, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-      })
-      if (r.status === 429 || r.status === 402) {
-        blockedUntil = Date.now() + 3600000
-        throw Error('達查詢上限')
-      }
-      if (!r.ok) throw Error('HTTP ' + r.status)
-      const body = await r.json()
-      if (body.status !== 200 || !Array.isArray(body.data)) throw Error('資料格式異常')
-      sets.push(body.data)
+      sets.push(await query(params, signal))
     } catch (e) {
       signal.throwIfAborted()
       failed.push(
@@ -208,11 +284,14 @@ export async function fetchHistory(
       if (missing && !failed.length) errors.push('查詢結果為空，沿用快取')
     }
   }
-  const prices = { ...old?.prices }
-  for (const r of sets[2]) {
-    if (r.stock_id === code && validDay(r.date) && r.date <= date && value(r.close) > 0)
-      prices[r.date] = Number(r.close)
-  }
+  const { prices, missingAverages } = parsePrices(
+    code,
+    failed.some((s) => s.includes('市場別')) ? [] : sets[2],
+    date,
+    through,
+    old,
+    quote,
+  )
   if (!sets[2].length && !failed.length) failed.push('此期間無成交行情')
   if (sets[0].length === 0 && !failed.length) errors.push('查無股利公告，請確認資料範圍')
   if (from < '2005-05-01') errors.push('2005/05 前股利需補登')
@@ -226,12 +305,23 @@ export async function fetchHistory(
           ? old.start
           : start,
     prices,
+    priceVersion,
+    emergingThrough: through,
+    missingAverages,
     actions,
     errors: [...new Set([...failed, ...errors])],
   }
 }
-export const needsHistory = (h: History | undefined, start: Day) =>
-  !h ||
-  h.start > start ||
-  days(new Date(h.at + 8 * 3600000).toISOString().slice(0, 10), todayTW()) > 0 ||
-  ((h.errors || []).length > 0 && Date.now() - h.at > 3600000)
+export function needsHistory(h: History | undefined, start: Day, now = Date.now()) {
+  if (!h || (!isEtf(h.code) && h.priceVersion !== priceVersion) || h.start > start) return true
+  const stamp = (t: number) => new Date(t + 8 * 3600000).toISOString()
+  const last = stamp(h.at),
+    current = stamp(now)
+  // A page opened before the close must recheck after that day's publications.
+  return (
+    days(last.slice(0, 10), current.slice(0, 10)) > 0 ||
+    (last.slice(11, 16) < '18:00' && current.slice(11, 16) >= '18:00') ||
+    ((h.errors || []).some((s) => !s.includes('查無股利') && !s.startsWith('2005/05')) &&
+      now - h.at > 3600000)
+  )
+}

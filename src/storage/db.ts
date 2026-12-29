@@ -35,6 +35,19 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
 export function setSetting(key: string, value: unknown) {
   return db.settings.put({ key, value })
 }
+export function stopHistory() {
+  return db.transaction('rw', db.settings, db.history, async () => {
+    await setSetting('consent', false)
+    await db.history.clear()
+  })
+}
+export function storeHistoryIfAllowed(row: History) {
+  return db.transaction('rw', db.settings, db.history, async () => {
+    if ((await getSetting<boolean | null>('consent', null)) !== true) return false
+    await db.history.put(row)
+    return true
+  })
+}
 export const quoteCache = () => getSetting<Market | null>('quotes', null)
 export async function historyFor(codes: string[]) {
   const rows = await db.history.bulkGet(codes)

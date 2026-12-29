@@ -29,8 +29,8 @@ if (!html.includes('Content-Security-Policy') || !html.includes('api.finmindtrad
   throw Error('Missing data access policy')
 if (!client && html.includes('google.com')) throw Error('Local release must not allow Google scripts')
 const market = JSON.parse(await readFile('dist/market.json', 'utf8'))
-if (!validMarket('twse', market.twse) || !validMarket('tpex', market.tpex))
-  throw Error('Invalid closing prices')
+if (!['twse', 'tpex', 'esb'].every((k) => validMarket(k, market[k])))
+  throw Error('Invalid exchange prices')
 console.log(
   'Release checked:',
   files.length,
@@ -38,4 +38,5 @@ console.log(
   client ? 'explicit Google integration' : 'local only',
   market.twse.date,
   market.tpex.date,
+  market.esb.date,
 )

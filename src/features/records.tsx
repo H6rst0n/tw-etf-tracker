@@ -9,7 +9,7 @@ import {
   PencilLine,
   Plus,
 } from 'lucide-react'
-import { amount, kindLabels, sortTrades, type Trade, type Action } from '../domain/model'
+import { amount, kindLabels, priceLabel, sortTrades, type Trade, type Action } from '../domain/model'
 import { cost } from '../domain/finance'
 import type { Income } from '../domain/engine'
 import { Cash, Chip, Empty, Notes, Panel, SelectCode, Stock, useApp } from './common'
@@ -382,14 +382,14 @@ export function IncomePage() {
       {!d.demo && (
         <Panel
           title="手動修正與補登"
-          description="包含手動收盤價和已排除的事件。"
+          description="包含手動收盤價、興櫃日均價和已排除的事件。"
           action={
             <button
               className="link"
               onClick={() => open({ type: 'event', code: code || undefined, kind: 'price' })}
             >
               <CalendarDays size={15} />
-              補登收盤價
+              補登{code ? priceLabel(d.ctx, code) : '行情'}
             </button>
           }
         >
@@ -402,7 +402,8 @@ export function IncomePage() {
               >
                 <span>
                   <b>
-                    {a.code} · {kindLabels[a.kind]}
+                    {a.code} ·{' '}
+                    {a.kind === 'price' ? priceLabel(d.ctx, a.code, a.day) : kindLabels[a.kind]}
                   </b>
                   <small>
                     {a.day} {a.ignore ? '已排除' : ' · ' + amount(a.rate, 8)}

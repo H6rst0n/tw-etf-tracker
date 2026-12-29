@@ -164,6 +164,39 @@ for (const method of ['手動', '貼上', 'Excel', 'CSV']) {
     expect(calls).toHaveLength(3)
   })
 }
+test('同一瀏覽器撤回行情查詢同意，同時停用另一分頁並保留帳本', async ({ page, context }) => {
+  const first = await prepare(page)
+  await paste(page)
+  await button(page, '匯入 2 筆').click()
+  await button(page, '同意並自動查詢').click()
+  await checkResult(page)
+  const other = await context.newPage()
+  const queries: string[] = []
+  await other.route('https://api.finmindtrade.com/**', async (route) => {
+    queries.push(route.request().url())
+    await route.abort()
+  })
+  await other.route('**/market.json', (r) =>
+    r.fulfill({
+      json: {
+        twse: { date: day, rows: { '00878': ['國泰永續高股息', 31, day] } },
+        tpex: { date: day, rows: {} },
+      },
+    }),
+  )
+  await other.goto('/')
+  await checkResult(other)
+  await page.locator('nav button').nth(4).click()
+  await page.locator('.settingRow').filter({ hasText: '歷史股價與股利' }).click()
+  await button(page, '停用並清除快取').click()
+  await checkResult(other, '1,350')
+  await other.getByRole('button', { name: '更新行情' }).click()
+  await other.reload()
+  await checkResult(other, '1,350')
+  expect(first).toHaveLength(3)
+  expect(queries).toEqual([])
+  await other.close()
+})
 test('修改實收、還原來源、手機切換、績效和匯出', async ({ page }) => {
   await prepare(page)
   await paste(page)

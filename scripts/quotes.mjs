@@ -18,6 +18,13 @@ export const feeds = {
     close: '收盤',
     min: 650,
   },
+  esb: {
+    url: 'https://www.tpex.org.tw/web/emergingstock/lateststats/new_dl.php',
+    id: 11747,
+    name: '興櫃股票當日行情表',
+    close: '日均價',
+    min: 180,
+  },
 }
 export function dateROC(s) {
   const digits = String(s).replace(/[/.-]/g, '')
@@ -38,7 +45,15 @@ export function parseFeed(source, text, prev, now = new Date()) {
   if (errors.length) throw Error('CSV 錯誤')
   const header = data.shift() || []
   const i = header.indexOf(cfg.close)
-  if (i < 3 || !header[0].includes('日期') || !header[1].includes('代號') || !header[2].includes('名稱'))
+  const idx = source === 'esb' ? 2 : 1
+  const vol = header.indexOf('成交量')
+  if (
+    i <= idx + 1 ||
+    !header[0].includes('日期') ||
+    !header[idx].includes('代號') ||
+    !header[idx + 1].includes('名稱') ||
+    (source === 'esb' && (header[1] !== '資料時間' || vol < 0))
+  )
     throw Error('市場欄位異常')
   const day = dateROC(data[0][0])
   if (
@@ -51,13 +66,22 @@ export function parseFeed(source, text, prev, now = new Date()) {
   let valid = 0
   for (const row of data) {
     if (row.length !== header.length || dateROC(row[0]) !== day) throw Error('行情日期或列長不一致')
-    const code = row[1].trim(),
-      name = row[2].trim()
+    const code = row[idx].trim(),
+      name = row[idx + 1].trim()
+    if (source === 'esb') {
+      if (!/^[1-9]\d{3}$/.test(code)) continue
+      // Intraday averages are provisional. Wait for the post-market publication.
+      if (!/^\d{6}$/.test(row[1]) || row[1] < '150000') throw Error('興櫃行情尚未收市')
+    }
     // TWD ordinary shares plus ETF codes, never warrants / foreign currency counters.
     if (!/^(?:[1-9]\d{3}|00\d{2,4}[ABDLRTU]?)$/.test(code)) continue
     const price = Number(row[i].replaceAll(',', ''))
     if (!name || rows[code]) throw Error('無名稱或重複代碼 ' + code)
-    if (price > 0 && Number.isFinite(price)) {
+    if (
+      price > 0 &&
+      Number.isFinite(price) &&
+      (source !== 'esb' || Number(row[vol].replaceAll(',', '')) > 0)
+    ) {
       rows[code] = [name, price, day]
       valid++
     } else {
@@ -87,6 +111,7 @@ export function validMarket(source, market, now = new Date()) {
     let usable = 0
     for (const [code, v] of Object.entries(market.rows)) {
       if (
+        (source === 'esb' && !/^[1-9]\d{3}$/.test(code)) ||
         !/^(?:[1-9]\d{3}|00\d{2,4}[ABDLRTU]?)$/.test(code) ||
         !Array.isArray(v) ||
         v.length !== 3 ||
@@ -125,6 +150,8 @@ async function previouslyPublished(old) {
   if (!resp.ok) throw Error('無法讀取前次部署，保留線上版本')
   const live = await resp.json()
   for (const source of Object.keys(feeds)) {
+    // A site deployed before emerging-market support has only the two original boards.
+    if (source === 'esb' && !Object.hasOwn(live, 'esb') && validMarket('esb', old.esb)) continue
     if (!validMarket(source, live[source])) throw Error('前次快照無法驗證，暫停部署')
     if (!old[source] || live[source].date >= old[source].date) old[source] = live[source]
   }
@@ -148,9 +175,12 @@ async function refresh() {
   if (scheduled && Object.keys(feeds).every((s) => old[s]?.date === today)) return skip()
   const next = {
     source:
-      '金融監督管理委員會證券期貨局。臺灣證券交易所上市個股日成交資訊、證券櫃檯買賣中心上櫃股票收盤行情，原始版本日期見各市場 date。依政府資料開放授權條款第 1 版提供，已篩選欄位並轉換格式。',
+      '金融監督管理委員會證券期貨局。臺灣證券交易所上市個股日成交資訊、證券櫃檯買賣中心上櫃股票收盤行情及興櫃股票當日行情表。上市、上櫃取收盤價，興櫃取日均價。原始版本日期見各市場 date。依政府資料開放授權條款第 1 版提供，已篩選欄位並轉換格式。',
     license: 'https://data.gov.tw/license',
-    sources: ['https://data.gov.tw/dataset/11549', 'https://data.gov.tw/dataset/11371'],
+    sources: Object.values(feeds).map((f) => 'https://data.gov.tw/dataset/' + f.id),
+    twse: null,
+    tpex: null,
+    esb: null,
   }
   let warnings = 0
   await Promise.all(
@@ -170,18 +200,15 @@ async function refresh() {
     }),
   )
   if (
-    warnings === 2 &&
+    warnings === Object.keys(feeds).length &&
     process.env.GITHUB_EVENT_NAME !== 'push' &&
     process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch'
   )
-    throw Error('兩市場均無法更新，略過部署')
+    throw Error('全部市場均無法更新，略過部署')
   if (scheduled && Object.keys(feeds).every((s) => JSON.stringify(next[s]) === JSON.stringify(old[s])))
     return skip()
   await mkdir('public', { recursive: true })
-  await writeFile(
-    file + '.tmp',
-    JSON.stringify({ ...next, twse: next.twse, tpex: next.tpex }, null, 0) + '\n',
-  )
+  await writeFile(file + '.tmp', JSON.stringify(next) + '\n')
   await rename(file + '.tmp', file)
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await refresh()

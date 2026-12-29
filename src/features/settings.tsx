@@ -184,7 +184,7 @@ export function Settings() {
               desc={
                 d.consent
                   ? '已啟用 FinMind 自動查詢，可在此停用及清除快取。'
-                  : '尚未啟用，僅依本機紀錄和公開收盤價計算。'
+                  : '尚未啟用，僅依本機紀錄和公開盤後行情計算。'
               }
               onClick={() => open({ type: 'consent' })}
             />
@@ -199,7 +199,12 @@ export function Settings() {
           desc={
             d.demo
               ? '示範行情僅供操作體驗。'
-              : '上市 ' + (d.ctx.market.twse || '待更新') + ' · 上櫃 ' + (d.ctx.market.tpex || '待更新')
+              : '上市 ' +
+                (d.ctx.market.twse || '待更新') +
+                ' · 上櫃 ' +
+                (d.ctx.market.tpex || '待更新') +
+                ' · 興櫃 ' +
+                (d.ctx.market.esb || '待更新')
           }
           onClick={() => open({ type: 'issues' })}
         />
@@ -252,13 +257,13 @@ export function ConsentDialog() {
       <div className="stack">
         <p>
           允許後，瀏覽器會依股票代號向 FinMind
-          查詢歷史收盤價、股利與分割。以後新增交易和開啟網站時會自動更新。
+          查詢歷史行情、股利與分割，並確認是否曾在興櫃交易。以後新增交易和開啟網站時會自動更新。
         </p>
         <div className="notice">
           <ShieldCheck size={18} />
           <span>
-            FinMind 可看見股票代號、固定區間和連線 IP。你的買賣日期、股數、成交價、損益和 Google
-            帳號都留在帳本中。
+            FinMind 可看見股票代號、查詢年份範圍和連線
+            IP，可能由此推測你關注的標的。買賣日期、股數、成交價、損益和 Google 帳號不會傳給 FinMind。
           </span>
         </div>
         <p>
@@ -295,6 +300,12 @@ export function IssuesDialog({ report }: { report?: Desk['report'] }) {
             <span>上櫃收盤</span>
             <b>{d.ctx.market.tpex || '尚未取得'}</b>
           </div>
+          {!d.demo && (
+            <div>
+              <span>興櫃日均價</span>
+              <b>{d.ctx.market.esb || '尚未取得'}</b>
+            </div>
+          )}
         </div>
         {!d.demo && <ErrorText text={d.marketError} />}
         {!d.demo && !d.consent && (
@@ -378,7 +389,11 @@ export function InfoDialog() {
         </p>
         <h3>期間損益</h3>
         <p>
-          期末市值減期初市值，再加賣出淨收入、入帳現金股息和畸零折現，扣除含費買進支出。期初採起日前、期末採截止日或之前的最近有效收盤價。未計交割帳戶中的閒置現金。
+          期末市值減期初市值，再加賣出淨收入、入帳現金股息和畸零折現，扣除含費買進支出。期初採起日前、期末採截止日或之前的最近有效行情。未計交割帳戶中的閒置現金。
+        </p>
+        <h3>興櫃日均價</h3>
+        <p>
+          上市及上櫃以收盤價估值。興櫃沒有收盤價，採盤後公布的當日加權平均成交價。查詢歷史時可從下一個興櫃交易日的前日均價回推。遇到轉上市櫃或無法核對的資料，可至「股息與配股」補登。
         </p>
         <h3>年化與期間報酬率</h3>
         <p>
@@ -393,7 +408,7 @@ export function InfoDialog() {
           計算，以 365
           天年化，依實際天數換回期間報酬。持有未滿一年只顯示期間報酬。無法可靠估值或沒有唯一有效解時顯示「—」。
         </p>
-        <h3>收盤與股利資料</h3>
+        <h3>行情與股利資料</h3>
         <p>
           臺灣證券交易所{' '}
           <a href="https://data.gov.tw/dataset/11549" target="_blank" rel="noreferrer">
@@ -402,6 +417,10 @@ export function InfoDialog() {
           與證券櫃檯買賣中心{' '}
           <a href="https://data.gov.tw/dataset/11371" target="_blank" rel="noreferrer">
             上櫃收盤行情
+          </a>
+          、
+          <a href="https://data.gov.tw/dataset/11747" target="_blank" rel="noreferrer">
+            興櫃股票當日行情表
           </a>
           ，依{' '}
           <a href="https://data.gov.tw/license" target="_blank" rel="noreferrer">

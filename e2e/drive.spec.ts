@@ -136,7 +136,11 @@ test('two synthetic browsers, consent, conflicts, offline queue and account sepa
   await synced(b)
   await has(b, '100')
   expect(cb.calls).toBeGreaterThan(1)
+  const beforeAddition = cloud.writes
   await add(b, '20')
+  // A click can return before the IndexedDB commit clears the previous "synced" state.
+  await has(b, '120')
+  await expect.poll(() => cloud.writes, { timeout: 10000 }).toBe(beforeAddition + 1)
   await synced(b)
   await sync(a)
   await has(a, '120')
@@ -146,7 +150,9 @@ test('two synthetic browsers, consent, conflicts, offline queue and account sepa
   await a.context().setOffline(true)
   await edit(a, '110')
   await expect(a.locator('.subline')).toContainText('1 筆')
+  const beforeEdit = cloud.writes
   await edit(b, '135')
+  await expect.poll(() => cloud.writes, { timeout: 10000 }).toBe(beforeEdit + 1)
   await synced(b)
   await a.context().setOffline(false)
   await expect(dialog(a)).toContainText('同一紀錄的內容不同')
