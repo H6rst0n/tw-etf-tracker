@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # Asia/Taipei 18:17 on weekdays and a 20:17 retry for late quotes.
+    # UTC. Check after ESB final data, with retries for delayed feeds or runners.
+    # Weekdays in Asia/Taipei: 16:43, 18:17, 20:17, 21:43.
+    - cron: '43 8,13 * * 1-5'
     - cron: '17 10,12 * * 1-5'
   workflow_dispatch:
 

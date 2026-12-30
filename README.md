@@ -43,6 +43,8 @@
 
 ## 來源與限制
 
+每週一至五從台灣時間 16 時 43 分開始檢查盤後行情，晚間另有三次補查。[更新紀錄](https://github.com/H6rst0n/tw-etf-tracker/actions/workflows/pages.yml)可能因平台排程延後。請以「設定與資料」中的市場日期和個股明細的估值日為準。排程在 GitHub 執行，無須開著網頁或電腦。
+
 每日盤後行情取自[臺灣證券交易所上市個股日成交資訊](https://data.gov.tw/dataset/11549)、證券櫃檯買賣中心的[上櫃股票收盤行情](https://data.gov.tw/dataset/11371)和[興櫃股票當日行情表](https://data.gov.tw/dataset/11747)。依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)提供。已篩選欄位、代號與新臺幣櫃檯並轉成 JSON。各市場版本日期與個別標的實際報價日載於行情檔。盤後更新可能延遲，停牌或缺報價時保留最近有效日期。
 
 [興櫃採議價交易，沒有正式收盤價](https://www.tpex.org.tw/zh-tw/about/company/faq.html)。網站使用櫃買中心公布的當日加權平均成交價，標示為「興櫃日均價」。無成交時保留上次有效價格和原日期。歷史查詢依 [FinMind 股價日成交資訊與市場別說明](https://finmind.github.io/tutor/TaiwanMarket/Technical/)辨識興櫃期間，使用下一個興櫃交易日列示的前日均價，並檢查是否落在當日高低價範圍。若無法核實，會提示受影響的估值日期，請參照[櫃買中心歷史行情](https://www.tpex.org.tw/zh-tw/esb/trading/info/stock-pricing.html)補登。舊轉板紀錄可能不完整，請核對交易時的市場別。
