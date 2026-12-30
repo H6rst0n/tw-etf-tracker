@@ -43,7 +43,7 @@
 
 ## 來源與限制
 
-每週一至五從台灣時間 16 時 43 分開始檢查盤後行情，晚間另有三次補查。[更新紀錄](https://github.com/H6rst0n/tw-etf-tracker/actions/workflows/pages.yml)可能因平台排程延後。請以「設定與資料」中的市場日期和個股明細的估值日為準。排程在 GitHub 執行，無須開著網頁或電腦。
+每週一至五自動檢查盤後行情，台灣時間 16:30 起才會採用當日資料。GitHub 排程可能延遲，行情有時會在隔天補齊。請以「設定與資料」中的市場日期和個股明細的估值日為準。排程在 GitHub 執行，無須開著網頁或電腦。[查看更新紀錄](https://github.com/H6rst0n/tw-etf-tracker/actions/workflows/pages.yml)
 
 每日盤後行情取自[臺灣證券交易所上市個股日成交資訊](https://data.gov.tw/dataset/11549)、證券櫃檯買賣中心的[上櫃股票收盤行情](https://data.gov.tw/dataset/11371)和[興櫃股票當日行情表](https://data.gov.tw/dataset/11747)。依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)提供。已篩選欄位、代號與新臺幣櫃檯並轉成 JSON。各市場版本日期與個別標的實際報價日載於行情檔。盤後更新可能延遲，停牌或缺報價時保留最近有效日期。
 

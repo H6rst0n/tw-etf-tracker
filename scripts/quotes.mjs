@@ -3,6 +3,7 @@ import Papa from 'papaparse'
 import { appendFile, readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 export const feeds = {
   twse: {
     url: 'https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data',
@@ -39,6 +40,31 @@ export function dateROC(s) {
   if (new Date(date).toISOString().slice(0, 10) !== date) throw Error('無效市場日期')
   return date
 }
+// A scheduled run can start hours late, even after midnight. Until 16:30
+// in Taipei it can catch up on yesterday, without accepting any intraday rows.
+export function latestFinalDay(now = new Date()) {
+  const local = new Date(+now + 8 * 3600000)
+  if (local.getUTCHours() * 60 + local.getUTCMinutes() < 16 * 60 + 30) {
+    local.setUTCDate(local.getUTCDate() - 1)
+  }
+  return local.toISOString().slice(0, 10)
+}
+export async function downloadFeed(url, request = fetch, pause = delay) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await request(url, { signal: AbortSignal.timeout(25000) })
+      if (!response.ok) {
+        throw Object.assign(new Error('HTTP ' + response.status), { status: response.status })
+      }
+      return await response.text()
+    } catch (error) {
+      if (attempt || (error.status != null && error.status < 500 && error.status !== 408)) {
+        throw error
+      }
+      await pause(2000)
+    }
+  }
+}
 export function parseFeed(source, text, prev, now = new Date()) {
   const cfg = feeds[source]
   const { data, errors } = Papa.parse(text.trim(), { skipEmptyLines: 'greedy' })
@@ -56,12 +82,8 @@ export function parseFeed(source, text, prev, now = new Date()) {
   )
     throw Error('市場欄位異常')
   const day = dateROC(data[0][0])
-  if (
-    day > new Date(+now + 8 * 3600000).toISOString().slice(0, 10) ||
-    day < '2010-01-01' ||
-    (prev && day < prev.date)
-  )
-    throw Error('拒絕過期或未來行情 ' + day)
+  if (day > latestFinalDay(now)) throw Error('行情尚未到盤後確認時間 ' + day)
+  if (day < '2010-01-01' || (prev && day < prev.date)) throw Error('拒絕過期行情 ' + day)
   const rows = {}
   let valid = 0
   for (const row of data) {
@@ -167,12 +189,12 @@ async function refresh() {
     })
   await previouslyPublished(old)
   const scheduled = process.env.GITHUB_EVENT_NAME === 'schedule'
-  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+  const cutoff = latestFinalDay()
   const skip = async () => {
     if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'skip=true\n')
     console.info('行情未變，保留目前部署。')
   }
-  if (scheduled && Object.keys(feeds).every((s) => old[s]?.date === today)) return skip()
+  if (scheduled && Object.keys(feeds).every((s) => old[s]?.date >= cutoff)) return skip()
   const next = {
     source:
       '金融監督管理委員會證券期貨局。臺灣證券交易所上市個股日成交資訊、證券櫃檯買賣中心上櫃股票收盤行情及興櫃股票當日行情表。上市、上櫃取收盤價，興櫃取日均價。原始版本日期見各市場 date。依政府資料開放授權條款第 1 版提供，已篩選欄位並轉換格式。',
@@ -186,9 +208,8 @@ async function refresh() {
   await Promise.all(
     Object.keys(feeds).map(async (source) => {
       try {
-        const resp = await fetch(feeds[source].url, { signal: AbortSignal.timeout(25000) })
-        if (!resp.ok) throw Error('HTTP ' + resp.status)
-        next[source] = parseFeed(source, await resp.text(), old[source])
+        const csv = await downloadFeed(feeds[source].url)
+        next[source] = parseFeed(source, csv, old[source])
         if (!validMarket(source, next[source])) throw Error('價格或資料日期不完整')
         console.log(source, next[source].date, Object.keys(next[source].rows).length)
       } catch (error) {

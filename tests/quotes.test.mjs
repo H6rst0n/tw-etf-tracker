@@ -1,5 +1,5 @@
-import { it, expect } from 'vitest'
-import { dateROC, parseFeed, validMarket } from '../scripts/quotes.mjs'
+import { it, expect, vi } from 'vitest'
+import { dateROC, downloadFeed, latestFinalDay, parseFeed, validMarket } from '../scripts/quotes.mjs'
 import { readFileSync } from 'node:fs'
 import { parseMarket } from '../src/market/feeds'
 
@@ -79,4 +79,42 @@ it('rejects stale, malformed, incomplete and future feeds', () => {
       today,
     ),
   ).toBe(false)
+})
+it('uses the actual Taipei publication window even for delayed and overnight schedules', () => {
+  const before = new Date('2026-02-19T08:29:59Z')
+  const after = new Date('2026-02-19T08:30:00Z')
+  expect(latestFinalDay(before)).toBe('2026-02-18')
+  expect(latestFinalDay(after)).toBe('2026-02-19')
+  expect(latestFinalDay(new Date('2026-02-19T18:45:00Z'))).toBe('2026-02-19')
+  expect(latestFinalDay(new Date('2027-01-01T02:00:00+08:00'))).toBe('2026-12-31')
+  for (const [source, column] of [
+    ['twse', '收盤價'],
+    ['tpex', '收盤'],
+  ]) {
+    const previous = parseFeed(source, rows('1150218', '16', column), null, before)
+    const current = rows('1150219', '19', column)
+    expect(() => parseFeed(source, current, previous, before)).toThrow(/盤後確認時間/)
+    expect(parseFeed(source, current, previous, after).date).toBe('2026-02-19')
+  }
+})
+it('retries a transient feed failure once and does not retry a rate limit or an access denial', async () => {
+  for (const status of [0, 408, 503]) {
+    const request = vi.fn()
+    const pause = vi.fn()
+    if (!status) request.mockRejectedValueOnce(new TypeError('fetch failed'))
+    else request.mockResolvedValueOnce(new Response('', { status }))
+    request.mockResolvedValueOnce(new Response('csv'))
+    expect(await downloadFeed('https://example.invalid', request, pause)).toBe('csv')
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(pause).toHaveBeenCalledWith(2000)
+  }
+  for (const status of [403, 404, 429, 503]) {
+    const request = vi.fn(async () => new Response('', { status }))
+    const pause = vi.fn()
+    await expect(downloadFeed('https://example.invalid', request, pause)).rejects.toThrow(
+      'HTTP ' + status,
+    )
+    expect(request).toHaveBeenCalledTimes(status === 503 ? 2 : 1)
+    expect(pause).toHaveBeenCalledTimes(status === 503 ? 1 : 0)
+  }
 })

@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # UTC. Check after ESB final data, with retries for delayed feeds or runners.
-    # Weekdays in Asia/Taipei: 16:43, 18:17, 20:17, 21:43.
-    - cron: '43 8,13 * * 1-5'
+    # UTC. Early slots cover long GitHub queue delays. The quote job checks
+    # the real Taipei time and never takes today's data before 16:30.
+    - cron: '43 0,4,8,13 * * 1-5'
     - cron: '17 10,12 * * 1-5'
   workflow_dispatch:
 
